@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     # --- LLM ---
     groq_api_key: SecretStr
     primary_model: str = "groq/openai/gpt-oss-120b"
-    fallback_model: str = "groq/llama-3.3-70b-versatile"
+    fallback_model: str = "groq/openai/gpt-oss-20b"
 
     # --- Database ---
     postgres_user: str = "agent"
