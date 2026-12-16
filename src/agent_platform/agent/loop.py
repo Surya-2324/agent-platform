@@ -19,7 +19,12 @@ from agent_platform.llm.client import AllModelsFailedError, LLMResponse, build_c
 from agent_platform.sandbox.runner import Sandbox
 from agent_platform.tools.base import Toolbox, ToolResult
 from agent_platform.tools.combined import CombinedToolbox
-from agent_platform.tools.mcp_toolbox import MCPToolbox, files_server_params, sql_server_params
+from agent_platform.tools.mcp_toolbox import (
+    MCPToolbox,
+    files_server_params,
+    python_server_params,
+    sql_server_params,
+)
 from agent_platform.tools.python_tool import RunPython
 from agent_platform.tools.sql import Database, build_sql_registry
 
@@ -226,8 +231,9 @@ def build_agent(max_steps: int = 8, *, python: bool = True) -> Agent:
 
 @contextmanager
 def mcp_agent(max_steps: int = 8) -> Iterator[Agent]:
-    """The agent using tools THROUGH MCP: the SQL server AND the company-files server."""
+    """The agent using tools THROUGH MCP: SQL, company files and the Python sandbox."""
     with ExitStack() as stack:
         sql = stack.enter_context(MCPToolbox(sql_server_params()))
         files = stack.enter_context(MCPToolbox(files_server_params()))
-        yield Agent(build_client(), CombinedToolbox([sql, files]), max_steps=max_steps)
+        python = stack.enter_context(MCPToolbox(python_server_params()))
+        yield Agent(build_client(), CombinedToolbox([sql, files, python]), max_steps=max_steps)

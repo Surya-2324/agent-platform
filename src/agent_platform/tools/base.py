@@ -6,6 +6,7 @@ import json
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, ClassVar, Protocol
 
 from pydantic import BaseModel, ValidationError
@@ -15,10 +16,11 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ToolResult:
-    """What a tool returns: success or not, and the text the model will read."""
+    """What a tool returns: success or not, the text the model will read, and any files made."""
 
     ok: bool
     content: str
+    files: tuple[Path, ...] = ()
 
 
 class Tool[ArgsT: BaseModel](ABC):

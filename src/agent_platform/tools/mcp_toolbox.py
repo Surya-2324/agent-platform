@@ -42,6 +42,10 @@ def files_server_params() -> StdioServerParameters:
     return _server_params("agent_platform.mcp_servers.files_server")
 
 
+def python_server_params() -> StdioServerParameters:
+    return _server_params("agent_platform.mcp_servers.python_server")
+
+
 class MCPToolbox:
     """a ToolBox backend by a remote MCP server, connected over stdio"""
 

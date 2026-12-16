@@ -127,4 +127,4 @@ class RunPython(Tool[RunPythonArgs]):
             parts.append("Saved files: " + ", ".join(_show(p) for p in result.files))
         if len(parts) == len(notes):  # nothing new was added
             parts.append("(The code ran but printed nothing. Use print() to see results.)")
-        return ToolResult(result.ok, "\n".join(parts))
+        return ToolResult(result.ok, "\n".join(parts), files=result.files)
