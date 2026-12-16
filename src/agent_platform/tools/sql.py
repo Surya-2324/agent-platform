@@ -113,6 +113,20 @@ class DescribeTable(Tool[DescribeTableArgs]):
         return ToolResult(True, f"Columns of {args.table}:\n{cols}")
 
 
+def clean_select(query: str) -> str:
+    """Return the query without a trailing ';' - or raise ValueError if it is not
+    exactly one read-only SELECT (or WITH ... SELECT) statement."""
+    q = query.strip().rstrip(";").strip()
+    first_word = q.split(None, 1)[0].lower() if q else ""
+    if first_word not in {"select", "with"}:
+        raise ValueError(
+            "Only read-only SELECT queries are allowed. This database cannot be modified."
+        )
+    if ";" in q:
+        raise ValueError("Send exactly one statement (no semicolons inside the query).")
+    return q
+
+
 # ---------- run_sql ----------
 class RunSqlArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -137,15 +151,10 @@ class RunSql(Tool[RunSqlArgs]):
         self._db = db
 
     def run(self, args: RunSqlArgs) -> ToolResult:
-        query = args.query.strip().rstrip(";").strip()
-        first_word = query.split(None, 1)[0].lower() if query else ""
-        if first_word not in {"select", "with"}:
-            return ToolResult(
-                False,
-                "Only read-only SELECT queries are allowed. This database cannot be modified.",
-            )
-        if ";" in query:
-            return ToolResult(False, "Send exactly one statement (no semicolons inside the query).")
+        try:
+            query = clean_select(args.query)
+        except ValueError as exc:
+            return ToolResult(False, str(exc))
         try:
             columns, rows, truncated = self._db.fetch(query)
         except psycopg.Error as exc:
