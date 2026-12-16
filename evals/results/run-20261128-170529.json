@@ -1,0 +1,60 @@
+{
+  "run_at": "20261128-170529",
+  "summary": {
+    "passed": 1,
+    "total": 3,
+    "by_category": {
+      "ambiguous": "1/3"
+    }
+  },
+  "results": [
+    {
+      "id": "T23",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "passed": false,
+      "reason": "did not state an assumption or ask a question",
+      "stop_reason": "final_answer",
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "tokens": 7885,
+      "seconds": 4.54,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "**Answer:**  \nThe top\u20115 customers by total revenue are:\n\n1. QUICK\u2011Stop \u2013\u202f110,277.31  \n2. Ernst Handel \u2013\u202f104,874.98  \n3. Save\u2011a\u2011lot Markets \u2013\u202f104,361.95  \n4. Rattlesnake Canyon Grocery \u2013\u202f51,097.80  \n5. Hungry Owl All\u2011Night Grocers \u2013\u202f49,979.91  \n\n**SQL used**\n\n```sql\nSELECT c.company_name,\n       ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nJOIN order_details od ON o.order_id = od.order_id\nGROUP BY c.company_name\nORDER BY revenue DESC\nLIMIT 5;\n```"
+    },
+    {
+      "id": "T24",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "stated an assumption / asked",
+      "stop_reason": "final_answer",
+      "llm_calls": 5,
+      "tool_calls": 4,
+      "tokens": 6792,
+      "seconds": 5.69,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "**Answer:** Interpreting \u201clast year\u201d as 1997 (the most recent full year in the dataset), total sales revenue was **617,085.20**.\n\n**SQL used**\n```sql\nSELECT ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue_1997\nFROM orders o\nJOIN order_details od ON o.order_id = od.order_id\nWHERE o.order_date >= '1997-01-01' \n  AND o.order_date < '1998-01-01';\n```"
+    },
+    {
+      "id": "T25",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "passed": false,
+      "reason": "did not state an assumption or ask a question",
+      "stop_reason": "final_answer",
+      "llm_calls": 5,
+      "tool_calls": 4,
+      "tokens": 6399,
+      "seconds": 7.14,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "The biggest product by revenue is **C\u00f4te de Blaye**, generating\u202f141,396.74 in sales.\n\n**SQL used**\n\n```sql\nSELECT p.product_name,\n       ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue\nFROM order_details od\nJOIN products p ON od.product_id = p.product_id\nGROUP BY p.product_name\nORDER BY revenue DESC\nLIMIT 1;\n```"
+    }
+  ]
+}

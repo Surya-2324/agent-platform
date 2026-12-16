@@ -1,12 +1,15 @@
-"""Unit tests for the agent loop using a scripted fake model and a fake tool."""
+"""Unit tests for the agent loop using a scripted fake model and fake tools."""
 
 from typing import Any
 
+import pytest
 from pydantic import BaseModel, ConfigDict
 
-from agent_platform.agent.loop import Agent
+from agent_platform.agent.loop import NUDGE_MESSAGE, Agent
 from agent_platform.llm.client import AllModelsFailedError, LLMResponse, ToolCall
 from agent_platform.tools.base import Tool, ToolRegistry, ToolResult
+
+# ---------------- fakes and helpers ----------------
 
 
 class CountArgs(BaseModel):
@@ -25,6 +28,21 @@ class CountRows(Tool[CountArgs]):
         if args.table == "customers":
             return ToolResult(True, "91")
         return ToolResult(False, f"Table '{args.table}' not found.")
+
+
+class BigArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class BigOutput(Tool[BigArgs]):
+    """Fake tool that returns a huge result."""
+
+    name = "big_output"
+    description = "Returns a very long text."
+    args_model = BigArgs
+
+    def run(self, args: BigArgs) -> ToolResult:
+        return ToolResult(True, "x" * 10_000)
 
 
 def reply(content: str | None = None, calls: list[ToolCall] | None = None) -> LLMResponse:
@@ -73,10 +91,13 @@ class FailingModel:
         raise AllModelsFailedError("all models down")
 
 
-def make_agent(model: FakeModel | FailingModel, max_steps: int = 5) -> Agent:
+def make_agent(model: FakeModel | FailingModel, max_steps: int = 5, **kwargs: Any) -> Agent:
     tools = ToolRegistry()
     tools.register(CountRows())
-    return Agent(model, tools, max_steps=max_steps, system_prompt="test prompt")
+    return Agent(model, tools, max_steps=max_steps, system_prompt="test prompt", **kwargs)
+
+
+# ---------------- core loop ----------------
 
 
 def test_direct_answer_without_tools() -> None:
@@ -101,27 +122,26 @@ def test_tool_call_then_answer() -> None:
     assert [s.tool for s in result.steps] == ["count_rows"]
     assert result.steps[0].ok
 
-    # The 2nd model call must include the tool result, linked by tool_call_id
     second_call = model.seen[1]
     assert [m["role"] for m in second_call] == ["system", "user", "assistant", "tool"]
     assert second_call[-1] == {"role": "tool", "tool_call_id": "c1", "content": "91"}
 
     assert result.llm_calls == 2
-    assert result.input_tokens == 20  # tokens add up across calls
+    assert result.input_tokens == 20
 
 
 def test_tool_error_is_fed_back_and_agent_recovers() -> None:
     model = FakeModel(
         [
-            reply(calls=[call("count_rows", '{"table": "custmers"}', "c1")]),  # typo
-            reply(calls=[call("count_rows", '{"table": "customers"}', "c2")]),  # fixed
+            reply(calls=[call("count_rows", '{"table": "custmers"}', "c1")]),
+            reply(calls=[call("count_rows", '{"table": "customers"}', "c2")]),
             reply("91 customers."),
         ]
     )
     result = make_agent(model).run("How many customers?")
 
     assert [s.ok for s in result.steps] == [False, True]
-    assert "not found" in model.seen[1][-1]["content"]  # the model SAW the error
+    assert "not found" in model.seen[1][-1]["content"]
     assert result.answer == "91 customers."
 
 
@@ -141,3 +161,71 @@ def test_llm_failure_is_handled() -> None:
 
     assert result.stop_reason == "llm_error"
     assert "unavailable" in result.answer
+
+
+# ---------------- guardrails ----------------
+
+
+def test_duplicate_call_is_not_executed_twice() -> None:
+    model = FakeModel(
+        [
+            reply(calls=[call("count_rows", '{"table": "customers"}', "c1")]),
+            reply(calls=[call("count_rows", '{ "table":"customers" }', "c2")]),
+            reply("91 customers."),
+        ]
+    )
+    result = make_agent(model).run("How many customers?")
+
+    assert result.steps[0].ok
+    assert not result.steps[1].ok
+    assert "already made this exact call" in result.steps[1].result
+    assert result.answer == "91 customers."
+
+
+def test_stops_after_three_consecutive_errors() -> None:
+    bad_calls = [
+        reply(calls=[call("count_rows", f'{{"table": "missing{i}"}}', f"c{i}")]) for i in range(5)
+    ]
+    result = make_agent(FakeModel(bad_calls), max_steps=8).run("broken question")
+
+    assert result.stop_reason == "too_many_errors"
+    assert len(result.steps) == 3
+    assert result.llm_calls == 3
+
+
+def test_empty_answer_gets_one_nudge() -> None:
+    model = FakeModel([reply(""), reply("Here is the answer.")])
+    result = make_agent(model).run("hi")
+
+    assert result.answer == "Here is the answer."
+    assert result.stop_reason == "final_answer"
+    assert model.seen[1][-1] == {"role": "user", "content": NUDGE_MESSAGE}
+
+
+def test_two_empty_answers_stop_cleanly() -> None:
+    result = make_agent(FakeModel([reply(""), reply(None)])).run("hi")
+    assert result.stop_reason == "empty_answer"
+
+
+def test_token_budget_stops_before_running_tools() -> None:
+    model = FakeModel([reply(calls=[call("count_rows", '{"table": "customers"}')])])
+    result = make_agent(model, max_total_tokens=12).run("How many customers?")
+
+    assert result.stop_reason == "token_budget"
+    assert result.steps == []
+
+
+def test_long_tool_output_is_truncated() -> None:
+    tools = ToolRegistry()
+    tools.register(BigOutput())
+    model = FakeModel([reply(calls=[call("big_output", "{}")]), reply("done")])
+    result = Agent(model, tools, system_prompt="test").run("give me everything")
+
+    assert len(result.steps[0].result) < 10_000
+    assert "output truncated" in result.steps[0].result
+
+
+@pytest.mark.parametrize("question", ["", "   ", "x" * 5000])
+def test_bad_input_rejected_without_calling_the_model(question: str) -> None:
+    result = make_agent(FailingModel()).run(question)
+    assert result.stop_reason == "rejected_input"

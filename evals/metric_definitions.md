@@ -1,4 +1,5 @@
 # Metric definitions (v1)
+**Whenever you apply one of the default definitions below, tell the user which one you used.**
 
 The agent and the eval set must use these definitions. If a question uses a term
 differently, the agent must state the assumption it made.
@@ -14,6 +15,7 @@ revenue = SUM(order_details.unit_price × order_details.quantity × (1 − order
   NOT products.unit_price (the current list price).
 - Excludes freight.
 - Calculated in exact decimals (Postgres `numeric`), rounded to 2 decimal places only at the end.
+- Currency is not specified in the data: report amounts as plain numbers, without a currency symbol.
 
 ## Dates
 - A sale belongs to the year/month of `orders.order_date` (not shipped_date).
@@ -21,7 +23,7 @@ revenue = SUM(order_details.unit_price × order_details.quantity × (1 − order
 
 ## Customers
 - A customer is a company in `customers`, identified by `company_name`.
-- "Best customers" (default) = top 5 customers by all-time revenue.
+- "Best customers" (default) = top 5 customers by all-time revenue. Tell the user you used this definition.
 
 ## Products
 - A product's "price" = list price `products.unit_price`.

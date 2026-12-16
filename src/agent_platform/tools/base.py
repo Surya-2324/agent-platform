@@ -6,7 +6,7 @@ import json
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Protocol
 
 from pydantic import BaseModel, ValidationError
 
@@ -48,6 +48,15 @@ class Tool[ArgsT: BaseModel](ABC):
                 "parameters": self.args_model.model_json_schema(),
             },
         }
+
+
+class Toolbox(Protocol):
+    """Anything that can list tool schemas and execute calls: a local ToolRegistry
+    or a remote MCP server. The agent only depends on this."""
+
+    def schemas(self) -> list[dict[str, Any]]: ...
+
+    def execute(self, name: str, arguments: str) -> ToolResult: ...
 
 
 class ToolRegistry:

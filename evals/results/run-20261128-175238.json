@@ -1,0 +1,28 @@
+{
+  "run_at": "20261128-175238",
+  "summary": {
+    "passed": 1,
+    "total": 1,
+    "by_category": {
+      "ambiguous": "1/1"
+    }
+  },
+  "results": [
+    {
+      "id": "T23",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "all items, correct order",
+      "stop_reason": "final_answer",
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "tokens": 8243,
+      "seconds": 4.21,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "I interpreted \u201cbest customers\u201d as the top 5 customers by all\u2011time revenue, as defined in the business definitions.  \nThe top five customers are QUICK\u2011Stop, Ernst Handel, Save\u2011a\u2011lot Markets, Rattlesnake Canyon Grocery, and Hungry Owl All\u2011Night Grocers.  \n\n```sql\nSELECT c.company_name,\n       ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nJOIN order_details od ON o.order_id = od.order_id\nGROUP BY c.company_name\nORDER BY revenue DESC\nLIMIT 5;\n```"
+    }
+  ]
+}

@@ -15,3 +15,7 @@ data/
 *.sql
 
 !evals/fixtures/*.sql
+
+logs/
+
+.sandbox_runs/

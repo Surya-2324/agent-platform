@@ -155,7 +155,7 @@ class RunSql(Tool[RunSqlArgs]):
 
 def build_sql_registry(db: Database | None = None) -> ToolRegistry:
     """Registry with all database tools, connected using settings from .env."""
-    db = db or Database(get_settings().database_url)
+    db = db or Database(get_settings().agent_database_url)
     registry = ToolRegistry()
     registry.register(ListTables(db))
     registry.register(DescribeTable(db))

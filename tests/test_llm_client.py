@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from litellm.exceptions import AuthenticationError, RateLimitError
+from litellm.exceptions import AuthenticationError, BadRequestError, RateLimitError
 
 from agent_platform.llm.client import AllModelsFailedError, LLMClient
 
@@ -79,3 +79,35 @@ def test_all_models_fail() -> None:
     )
     with pytest.raises(AllModelsFailedError):
         client.chat(PING)
+
+
+def test_unparseable_model_output_is_retried() -> None:
+    calls: list[str] = []
+
+    def completion(**kw: Any) -> Any:
+        calls.append(kw["model"])
+        if len(calls) == 1:
+            raise BadRequestError(
+                message='{"code":"output_parse_failed"}', model="m1", llm_provider="groq"
+            )
+        return fake_response("ok")
+
+    client = LLMClient(["m1", "m2"], "key", completion_fn=completion, sleep_fn=no_sleep)
+    resp = client.chat(PING)
+
+    assert resp.content == "ok"
+    assert calls == ["m1", "m1"]  # retried the same model, then succeeded
+
+
+def test_genuine_bad_request_fails_fast() -> None:
+    calls: list[str] = []
+
+    def completion(**kw: Any) -> Any:
+        calls.append(kw["model"])
+        raise BadRequestError(message="invalid parameter", model="m1", llm_provider="groq")
+
+    client = LLMClient(["m1", "m2"], "key", completion_fn=completion, sleep_fn=no_sleep)
+    with pytest.raises(BadRequestError):
+        client.chat(PING)
+
+    assert calls == ["m1"]  # our own bug: no retry, no fallback

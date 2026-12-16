@@ -12,6 +12,7 @@ from typing import Any
 import litellm
 from litellm.exceptions import (
     APIConnectionError,
+    BadRequestError,
     InternalServerError,
     NotFoundError,
     RateLimitError,
@@ -34,10 +35,16 @@ RETRYABLE_ERRORS: tuple[type[Exception], ...] = (
 )
 # Model-specific problems: skip straight to the next model.
 NEXT_MODEL_ERRORS: tuple[type[Exception], ...] = (NotFoundError,)
-# Everything else (bad key, bad request) is raised immediately — it's our bug.
+# Some 400s are the MODEL's fault (it produced unparseable output), not ours: retry those.
+MODEL_OUTPUT_ERROR_MARKERS = ("output_parse_failed", "tool_use_failed")
+# Everything else (bad key, genuine bad request) is raised immediately — it's our bug.
 
 # Type alias: "any function we can call to get a model reply" (real or fake).
 CompletionFn = Callable[..., Any]
+
+
+def _is_model_output_error(exc: Exception) -> bool:
+    return any(marker in str(exc) for marker in MODEL_OUTPUT_ERROR_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -116,15 +123,17 @@ class LLMClient:
                     return self._call(model, messages, tools, max_tokens)
                 except RETRYABLE_ERRORS as exc:
                     errors.append(f"{model} try {attempt + 1}: {type(exc).__name__}")
-                    if attempt < self._max_retries:
-                        delay = self._base_delay_s * 2**attempt + random.uniform(0, 0.5)
-                        logger.warning(
-                            "%s on %s, retrying in %.1fs", type(exc).__name__, model, delay
-                        )
-                        self._sleep(delay)
+                except BadRequestError as exc:
+                    if not _is_model_output_error(exc):
+                        raise  # a genuine bad request is our bug: fail fast
+                    errors.append(f"{model} try {attempt + 1}: unparseable model output")
                 except NEXT_MODEL_ERRORS as exc:
                     errors.append(f"{model}: {type(exc).__name__}")
                     break
+                if attempt < self._max_retries:
+                    delay = self._base_delay_s * 2**attempt + random.uniform(0, 0.5)
+                    logger.warning("%s — retrying in %.1fs", errors[-1], delay)
+                    self._sleep(delay)
             logger.warning("Model %s failed, trying next model", model)
         raise AllModelsFailedError("All models failed: " + "; ".join(errors))
 

@@ -1,21 +1,46 @@
-"""The agent loop: ask the model, run the tools it requests, feed results back, repeat."""
+"""The agent loop: ask the model, run the tools it requests, feed results back, repeat.
+
+Guardrails: input validation, duplicate-call detection, consecutive-error limit,
+empty-answer nudge, token budget, tool-output truncation, step limit.
+"""
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 from agent_platform.agent.prompts import build_system_prompt
 from agent_platform.llm.client import AllModelsFailedError, LLMResponse, build_client
-from agent_platform.tools.base import ToolRegistry
+from agent_platform.tools.base import Toolbox, ToolResult
+from agent_platform.tools.combined import CombinedToolbox
+from agent_platform.tools.mcp_toolbox import MCPToolbox, files_server_params, sql_server_params
 from agent_platform.tools.sql import build_sql_registry
 
 logger = logging.getLogger(__name__)
 
-StopReason = Literal["final_answer", "max_steps", "llm_error"]
+StopReason = Literal[
+    "final_answer",
+    "max_steps",
+    "llm_error",
+    "token_budget",
+    "too_many_errors",
+    "empty_answer",
+    "rejected_input",
+]
+
+MAX_QUESTION_CHARS = 2000
+MAX_TOOL_OUTPUT_CHARS = 4000
 
 LLM_DOWN_MESSAGE = "Sorry, the language model is unavailable right now. Please try again."
+NUDGE_MESSAGE = "Please give your final answer to the question now, in plain text."
+DUPLICATE_CALL_MESSAGE = (
+    "You already made this exact call and its result is above. Use that result, "
+    "try a different query, or give your final answer."
+)
 
 
 class ChatModel(Protocol):
@@ -54,32 +79,68 @@ class AgentResult:
     llm_latency_ms: float = 0.0
     models_used: list[str] = field(default_factory=list)
 
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
+def _normalise_args(arguments: str) -> str:
+    """Same arguments written differently ({"a":1} vs { "a": 1 }) count as the same call."""
+    try:
+        return json.dumps(json.loads(arguments or "{}"), sort_keys=True)
+    except json.JSONDecodeError:
+        return arguments.strip()
+
+
+def _truncate(text: str) -> str:
+    if len(text) <= MAX_TOOL_OUTPUT_CHARS:
+        return text
+    hidden = len(text) - MAX_TOOL_OUTPUT_CHARS
+    return text[:MAX_TOOL_OUTPUT_CHARS] + f"\n... (output truncated: {hidden} more characters)"
+
 
 class Agent:
     def __init__(
         self,
         model: ChatModel,
-        tools: ToolRegistry,
+        tools: Toolbox,
         *,
         max_steps: int = 8,
+        max_total_tokens: int = 40_000,
+        max_consecutive_errors: int = 3,
         system_prompt: str | None = None,
     ) -> None:
         self._model = model
         self._tools = tools
         self._max_steps = max_steps
-        # Note the () — we CALL the function to get the prompt text
+        self._max_total_tokens = max_total_tokens
+        self._max_consecutive_errors = max_consecutive_errors
         self._system_prompt = system_prompt if system_prompt is not None else build_system_prompt()
 
     def run(self, question: str) -> AgentResult:
-        result = AgentResult(question=question, answer="", stop_reason="max_steps")
+        # Guardrail: validate input BEFORE spending any tokens
+        q = question.strip()
+        if not q:
+            return AgentResult(question, "Please ask a question.", "rejected_input")
+        if len(q) > MAX_QUESTION_CHARS:
+            return AgentResult(
+                question,
+                f"Your question is too long (max {MAX_QUESTION_CHARS} characters).",
+                "rejected_input",
+            )
+
+        result = AgentResult(question=q, answer="", stop_reason="max_steps")
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt},
-            {"role": "user", "content": question},
+            {"role": "user", "content": q},
         ]
         schemas = self._tools.schemas()
+        seen_calls: set[tuple[str, str]] = set()
+        consecutive_errors = 0
+        nudged = False
 
         for _ in range(self._max_steps):
-            # THINK: ask the model what to do next
+            # THINK
             try:
                 reply = self._model.chat(messages, tools=schemas)
             except AllModelsFailedError as exc:
@@ -95,19 +156,54 @@ class Agent:
             result.models_used.append(reply.model)
             messages.append(reply.as_message())
 
-            # DONE: no tool calls means this is the final answer
+            # DONE?
             if not reply.tool_calls:
-                result.answer = (reply.content or "").strip()
-                result.stop_reason = "final_answer"
+                text = (reply.content or "").strip()
+                if text:
+                    result.answer = text
+                    result.stop_reason = "final_answer"
+                    return result
+                # Guardrail: empty answer -> one nudge, then give up cleanly
+                if not nudged:
+                    nudged = True
+                    messages.append({"role": "user", "content": NUDGE_MESSAGE})
+                    continue
+                result.answer = "I wasn't able to produce an answer. Please try rephrasing."
+                result.stop_reason = "empty_answer"
                 return result
 
-            # ACT + OBSERVE: run each requested tool, send the result back
-            for call in reply.tool_calls:
-                outcome = self._tools.execute(call.name, call.arguments)
-                result.steps.append(Step(call.name, call.arguments, outcome.ok, outcome.content))
-                messages.append(
-                    {"role": "tool", "tool_call_id": call.id, "content": outcome.content}
+            # Guardrail: token budget (checked before running more tools)
+            if result.total_tokens > self._max_total_tokens:
+                result.answer = (
+                    f"I stopped because this question used over {self._max_total_tokens} "
+                    "tokens. Please ask a narrower question."
                 )
+                result.stop_reason = "token_budget"
+                return result
+
+            # ACT + OBSERVE
+            for call in reply.tool_calls:
+                key = (call.name, _normalise_args(call.arguments))
+                if key in seen_calls:
+                    # Guardrail: never re-run an identical call
+                    outcome = ToolResult(False, DUPLICATE_CALL_MESSAGE)
+                else:
+                    seen_calls.add(key)
+                    outcome = self._tools.execute(call.name, call.arguments)
+
+                content = _truncate(outcome.content)  # Guardrail: protect the context
+                result.steps.append(Step(call.name, call.arguments, outcome.ok, content))
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
+                consecutive_errors = 0 if outcome.ok else consecutive_errors + 1
+
+            # Guardrail: too many failures in a row -> stop
+            if consecutive_errors >= self._max_consecutive_errors:
+                result.answer = (
+                    "I kept running into errors and couldn't answer reliably. "
+                    "Please rephrase or simplify the question."
+                )
+                result.stop_reason = "too_many_errors"
+                return result
 
         result.answer = (
             f"I couldn't finish within {self._max_steps} steps. "
@@ -119,3 +215,12 @@ class Agent:
 def build_agent(max_steps: int = 8) -> Agent:
     """The real agent: Groq models + the read-only SQL tools."""
     return Agent(build_client(), build_sql_registry(), max_steps=max_steps)
+
+
+@contextmanager
+def mcp_agent(max_steps: int = 8) -> Iterator[Agent]:
+    """The agent using tools THROUGH MCP: the SQL server AND the company-files server."""
+    with ExitStack() as stack:
+        sql = stack.enter_context(MCPToolbox(sql_server_params()))
+        files = stack.enter_context(MCPToolbox(files_server_params()))
+        yield Agent(build_client(), CombinedToolbox([sql, files]), max_steps=max_steps)
