@@ -1,0 +1,61 @@
+{
+  "run_at": "20261213-133344",
+  "summary": {
+    "route": "direct",
+    "passed": 2,
+    "total": 2,
+    "by_category": {
+      "trend": "2/2"
+    }
+  },
+  "results": [
+    {
+      "id": "T19",
+      "category": "trend",
+      "difficulty": "hard",
+      "passed": true,
+      "reason": "found '1997-12'",
+      "stop_reason": "final_answer",
+      "llm_calls": 8,
+      "tool_calls": 7,
+      "charts": 1,
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_python",
+        "run_sql"
+      ],
+      "tokens": 17154,
+      "seconds": 29.06,
+      "models": [
+        "groq/openai/gpt-oss-120b",
+        "groq/openai/gpt-oss-20b"
+      ],
+      "answer": "The month with the largest increase over its previous month was **1997-12** (increase\u202f\u2248\u202f27,864.62).  \n![monthly revenue plot](monthly_revenue_1997.png)\n\nSQL used to find the month with the biggest increase:\n\n```sql\nWITH monthly AS (\n  SELECT to_char(o.order_date, 'YYYY-MM') AS month,\n         round(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue\n  FROM orders o\n  JOIN order_details od ON o.order_id = od.order_id\n  WHERE o.order_date >= '1997-01-01' AND o.order_date < '1998-01-01'\n  GROUP BY month\n), diffs AS (\n  SELECT month, revenue,\n         revenue - lag(revenue) OVER (ORDER BY month) AS diff\n  FROM monthly\n)\nSELECT month, diff\nFROM diffs\nWHERE diff IS NOT NULL\nORDER BY diff DESC\nLIMIT 1;\n```"
+    },
+    {
+      "id": "T21",
+      "category": "trend",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "found 23",
+      "stop_reason": "final_answer",
+      "llm_calls": 5,
+      "tool_calls": 4,
+      "charts": 1,
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_python",
+        "run_sql"
+      ],
+      "tokens": 9971,
+      "seconds": 9.62,
+      "models": [
+        "groq/openai/gpt-oss-120b",
+        "groq/openai/gpt-oss-20b"
+      ],
+      "answer": "The plot of the number of orders per month is saved as **`orders_per_month.png`**.  \nThe data span **23 months** (from July\u202f1996 through May\u202f1998).  \n\n**SQL used**  \n```sql\nSELECT DATE_TRUNC('month', order_date) AS month, COUNT(*) AS orders_count\nFROM orders\nGROUP BY month\nORDER BY month;\n```"
+    }
+  ]
+}

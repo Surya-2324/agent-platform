@@ -71,8 +71,10 @@ def numbers_match(value: float, expected: float, rel_tol: float) -> bool:
     return abs(value - expected) <= rel_tol * abs(expected)
 
 
-def grade(task: dict[str, Any], answer: str) -> Grade:
-    """Compare one answer with one golden task."""
+def grade(task: dict[str, Any], answer: str, *, charts: int = 0) -> Grade:
+    """Compare one answer with one golden task. `charts` = number of charts the agent saved."""
+    if task.get("requires_chart") and charts == 0:
+        return Grade(False, "the question asked for a chart, but no chart was saved")
     behaviour = task["expected_behavior"]
     kind = task["answer_type"]
     expected = task["expected"]

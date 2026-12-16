@@ -73,3 +73,21 @@ def test_ambiguous_needs_stated_assumption() -> None:
     bad = "QUICK-Stop, then Ernst Handel."
     assert grade(t, good).passed
     assert not grade(t, bad).passed
+
+
+CHART_TASK = {
+    "expected_behavior": "answer",
+    "answer_type": "text",
+    "expected": "1997-12",
+    "requires_chart": True,
+}
+
+
+def test_chart_task_fails_without_a_chart() -> None:
+    g = grade(CHART_TASK, "The largest increase was in 1997-12.", charts=0)
+    assert not g.passed
+    assert "chart" in g.reason
+
+
+def test_chart_task_passes_with_a_chart() -> None:
+    assert grade(CHART_TASK, "The largest increase was in 1997-12.", charts=1).passed

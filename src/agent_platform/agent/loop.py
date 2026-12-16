@@ -14,11 +14,14 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 from agent_platform.agent.prompts import build_system_prompt
+from agent_platform.config import get_settings
 from agent_platform.llm.client import AllModelsFailedError, LLMResponse, build_client
+from agent_platform.sandbox.runner import Sandbox
 from agent_platform.tools.base import Toolbox, ToolResult
 from agent_platform.tools.combined import CombinedToolbox
 from agent_platform.tools.mcp_toolbox import MCPToolbox, files_server_params, sql_server_params
-from agent_platform.tools.sql import build_sql_registry
+from agent_platform.tools.python_tool import RunPython
+from agent_platform.tools.sql import Database, build_sql_registry
 
 logger = logging.getLogger(__name__)
 
@@ -212,9 +215,13 @@ class Agent:
         return result
 
 
-def build_agent(max_steps: int = 8) -> Agent:
-    """The real agent: Groq models + the read-only SQL tools."""
-    return Agent(build_client(), build_sql_registry(), max_steps=max_steps)
+def build_agent(max_steps: int = 8, *, python: bool = True) -> Agent:
+    """The real agent: Groq models + read-only SQL tools (+ run_python in the sandbox)."""
+    db = Database(get_settings().agent_database_url)
+    registry = build_sql_registry(db)
+    if python:
+        registry.register(RunPython(db, Sandbox()))
+    return Agent(build_client(), registry, max_steps=max_steps)
 
 
 @contextmanager

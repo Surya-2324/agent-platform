@@ -8,6 +8,7 @@ NO access to the project, NO secrets, and the container is deleted after every r
 from __future__ import annotations
 
 import logging
+import shutil
 import subprocess
 import uuid
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ RUNS_DIR = PROJECT_ROOT / ".sandbox_runs"  # on D:, git-ignored
 IMAGE = "agent-sandbox:1"
 MAX_OUTPUT_CHARS = 8_000
 OUTPUT_SUFFIXES = {".png", ".csv", ".txt"}
+MAX_KEPT_RUNS = 50
 
 
 class SandboxError(RuntimeError):
@@ -54,6 +56,17 @@ def _cap(text: str) -> str:
     return text[:MAX_OUTPUT_CHARS] + f"\n... (output truncated, {len(text)} characters in total)"
 
 
+def prune_runs(runs_dir: Path, keep: int = MAX_KEPT_RUNS) -> int:
+    """Delete the oldest run folders so at most `keep` remain. Returns how many were deleted."""
+    if not runs_dir.exists():
+        return 0
+    runs = sorted((p for p in runs_dir.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
+    old = runs[: max(len(runs) - keep, 0)]
+    for path in old:
+        shutil.rmtree(path, ignore_errors=True)
+    return len(old)
+
+
 class Sandbox:
     def __init__(
         self,
@@ -64,6 +77,7 @@ class Sandbox:
         cpus: str = "1",
         pids_limit: int = 64,
         runs_dir: Path = RUNS_DIR,
+        keep_runs: int = MAX_KEPT_RUNS,
     ) -> None:
         self.image = image
         self.timeout_s = timeout_s
@@ -71,6 +85,7 @@ class Sandbox:
         self.cpus = cpus
         self.pids_limit = pids_limit
         self.runs_dir = runs_dir
+        self.keep_runs = keep_runs
 
     def check(self) -> None:
         """Fail fast with a clear message if Docker or the image is missing."""
@@ -108,6 +123,7 @@ class Sandbox:
 
     def run(self, code: str, files: dict[str, str] | None = None) -> SandboxResult:
         """Run `code`; `files` are extra input files (name -> text) placed in /work/in."""
+        prune_runs(self.runs_dir, keep=self.keep_runs - 1)  # make room for this run
         run_id = uuid.uuid4().hex[:12]
         work = self.runs_dir / run_id
         (work / "in").mkdir(parents=True)
