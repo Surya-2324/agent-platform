@@ -19,6 +19,8 @@ def show(result: AgentResult, wall_s: float, via: str) -> None:
         print(f"  step {i} [{status}] {step.tool}({step.arguments})")
         print(f"           -> {step.result.replace(chr(10), ' | ')[:160]}")
     print(f"\nA: {result.answer}\n")
+    for note in result.critic_notes:
+        print(f"  [{note}]")
     print(
         f"stop={result.stop_reason} | llm_calls={result.llm_calls} | "
         f"tool_calls={len(result.steps)} | tokens={result.total_tokens} | "
@@ -37,7 +39,7 @@ def main() -> None:
     parser.add_argument("question")
     parser.add_argument("--max-steps", type=int, default=8)
     parser.add_argument("--mcp", action="store_true", help="Use tools through the MCP server")
-    parser.add_argument("--engine", choices=["loop", "graph"], default="loop")
+    parser.add_argument("--engine", choices=["loop", "graph", "critic"], default="loop")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 

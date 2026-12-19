@@ -1,0 +1,82 @@
+{
+  "run_at": "20261219-165601",
+  "summary": {
+    "route": "mcp-loop",
+    "passed": 3,
+    "total": 3,
+    "by_category": {
+      "join": "1/1",
+      "ambiguous": "2/2"
+    }
+  },
+  "results": [
+    {
+      "id": "T16",
+      "category": "join",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "found 114845.26",
+      "stop_reason": "final_answer",
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "charts": 0,
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 9952,
+      "seconds": 8.43,
+      "models": [
+        "groq/openai/gpt-oss-120b",
+        "groq/openai/gpt-oss-20b"
+      ],
+      "answer": "The revenue from customers in the USA during 1997 was **114,845.26**.\n\n**SQL used**  \n```sql\nSELECT ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue\nFROM orders o\nJOIN customers c ON o.customer_id = c.customer_id\nJOIN order_details od ON o.order_id = od.order_id\nWHERE c.country = 'USA'\n  AND o.order_date >= '1997-01-01' AND o.order_date < '1998-01-01';\n```"
+    },
+    {
+      "id": "T23",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "all items, correct order",
+      "stop_reason": "final_answer",
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "charts": 0,
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 11477,
+      "seconds": 8.08,
+      "models": [
+        "groq/openai/gpt-oss-120b",
+        "groq/openai/gpt-oss-20b"
+      ],
+      "answer": "I interpreted \u201cbest customers\u201d as the top\u202f5 customers by all\u2011time revenue.  \nThe top five are: QUICK\u2011Stop (110,277.31), Ernst Handel (104,874.98), Save\u2011a\u2011lot Markets (104,361.95), Rattlesnake Canyon Grocery (51,097.80), and Hungry Owl All\u2011Night Grocers (49,979.91).  \n\n**SQL**\n\n```sql\nSELECT c.company_name,\n       ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric,2) AS revenue\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nJOIN order_details od ON o.order_id = od.order_id\nGROUP BY c.company_name\nORDER BY revenue DESC\nLIMIT 5;\n```"
+    },
+    {
+      "id": "T24",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "stated an assumption / asked",
+      "stop_reason": "final_answer",
+      "llm_calls": 5,
+      "tool_calls": 4,
+      "charts": 0,
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 9867,
+      "seconds": 3.04,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "I interpreted \u201clast year\u201d as the most recent full calendar year in the data, i.e., 1997.  \n\nTotal sales revenue in 1997 was **617,085.20**.  \n\nSQL used:  \n```sql\nSELECT ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue_1997\nFROM orders o\nJOIN order_details od ON o.order_id = od.order_id\nWHERE o.order_date >= '1997-01-01' AND o.order_date < '1998-01-01';\n```"
+    }
+  ]
+}

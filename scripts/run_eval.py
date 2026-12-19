@@ -111,6 +111,8 @@ def run_tasks(agent: AgentLike, tasks: list[dict[str, Any]], pause: float) -> li
                 "llm_calls": result.llm_calls,
                 "tool_calls": len(result.steps),
                 "charts": charts,
+                "revisions": result.revisions,
+                "critic_notes": result.critic_notes,
                 "tools_used": sorted({s.tool for s in result.steps}),
                 "tokens": result.total_tokens,
                 "seconds": round(seconds, 2),
@@ -133,7 +135,7 @@ def main() -> None:
     parser.add_argument("--no-charts", action="store_true", help="--all without chart tasks")
     parser.add_argument("--pause", type=float, default=30.0, help="Seconds between tasks")
     parser.add_argument("--mcp", action="store_true", help="Use tools through the MCP servers")
-    parser.add_argument("--engine", choices=["loop", "graph"], default="loop")
+    parser.add_argument("--engine", choices=["loop", "graph", "critic"], default="loop")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 

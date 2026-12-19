@@ -92,6 +92,8 @@ class AgentResult:
     output_tokens: int = 0
     llm_latency_ms: float = 0.0
     models_used: list[str] = field(default_factory=list)
+    revisions: int = 0
+    critic_notes: list[str] = field(default_factory=list)
 
     @property
     def total_tokens(self) -> int:
@@ -226,14 +228,16 @@ class Agent:
         return result
 
 
-Engine = Literal["loop", "graph"]
+Engine = Literal["loop", "graph", "critic"]
 
 
 def _engine_class(engine: Engine) -> Any:
-    if engine == "graph":
-        from agent_platform.agent.graph import GraphAgent  # local import: graph.py imports loop.py
+    if engine in ("graph", "critic"):
+        from functools import partial
 
-        return GraphAgent
+        from agent_platform.agent.graph import GraphAgent  # local: graph.py imports loop.py
+
+        return partial(GraphAgent, critic=(engine == "critic"))
     return Agent
 
 

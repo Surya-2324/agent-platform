@@ -1,8 +1,9 @@
-"""The same agent as loop.py, rebuilt as a LangGraph graph (Phase 4).
+"""The agent as a LangGraph graph, with an optional rule-based critic (Phase 4).
 
 agent node  = think (call the model), track metrics, decide: answer / nudge / tools / stop
-tools node  = act + observe (run tool calls with the same guardrails)
-Routing functions read the state and pick the next node. Behaviour is IDENTICAL to Agent.
+tools node  = act + observe (run tool calls with the same guardrails as the loop)
+critic node = check the final answer; send it back with feedback (max N revisions)
+Without the critic, behaviour is IDENTICAL to loop.Agent (proven by tests/test_agent.py).
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from agent_platform.agent.critic import review_answer
 from agent_platform.agent.loop import (
     DUPLICATE_CALL_MESSAGE,
     LLM_DOWN_MESSAGE,
@@ -37,7 +39,9 @@ class GraphState(TypedDict):
     messages: Annotated[list[dict[str, Any]], operator.add]
     steps: Annotated[list[Step], operator.add]
     models_used: Annotated[list[str], operator.add]
+    critic_notes: Annotated[list[str], operator.add]
     # OVERWRITE (default): nodes return the new value
+    question: str
     schemas: list[dict[str, Any]]
     pending: list[ToolCall]
     seen_calls: set[tuple[str, str]]
@@ -49,10 +53,14 @@ class GraphState(TypedDict):
     nudged: bool
     answer: str
     stop_reason: StopReason | None
+    revisions: int
+    draft: str  # the best answer the critic sent back so far: our safety net
+    draft_problems: int  # how many problems that draft had
+    skip_critic: bool
 
 
 class GraphAgent:
-    """Drop-in replacement for Agent: same constructor, same run() -> AgentResult."""
+    """Drop-in replacement for Agent: same constructor (+ critic options), same run()."""
 
     def __init__(
         self,
@@ -63,6 +71,8 @@ class GraphAgent:
         max_total_tokens: int = 40_000,
         max_consecutive_errors: int = 3,
         system_prompt: str | None = None,
+        critic: bool = False,
+        max_revisions: int = 2,
     ) -> None:
         self._model = model
         self._tools = tools
@@ -70,29 +80,51 @@ class GraphAgent:
         self._max_total_tokens = max_total_tokens
         self._max_consecutive_errors = max_consecutive_errors
         self._system_prompt = system_prompt if system_prompt is not None else build_system_prompt()
+        self._critic = critic
+        self._max_revisions = max_revisions
 
         builder = StateGraph(GraphState)
         builder.add_node("agent", self._agent_node)
         builder.add_node("tools", self._tools_node)
         builder.add_edge(START, "agent")
-        builder.add_conditional_edges("agent", self._after_agent, ["agent", "tools", END])
+        after_agent = ["agent", "tools", END] + (["critic"] if critic else [])
+        builder.add_conditional_edges("agent", self._after_agent, after_agent)
         builder.add_conditional_edges("tools", self._after_tools, ["agent", END])
+        if critic:
+            builder.add_node("critic", self._critic_node)
+            builder.add_conditional_edges("critic", self._after_critic, ["agent", END])
         self._graph = builder.compile()
+
+    # ---------------- helpers ----------------
+    @staticmethod
+    def _stop(state: GraphState, reason: StopReason, message: str) -> dict[str, Any]:
+        """Stop the run. If a revision fails, return the best draft instead of an error:
+        the critic must never make an answer WORSE than having no critic."""
+        if state["draft"]:
+            return {
+                "answer": state["draft"],
+                "stop_reason": "final_answer",
+                "skip_critic": True,
+                "critic_notes": [f"critic: revision stopped ({reason}); kept the best draft"],
+            }
+        return {"answer": message, "stop_reason": reason}
 
     # ---------------- nodes ----------------
     def _agent_node(self, state: GraphState) -> dict[str, Any]:
         """THINK: one model call, then decide what happens next."""
-        if state["llm_calls"] >= self._max_steps:  # same limit as range(max_steps)
-            return {
-                "answer": f"I couldn't finish within {self._max_steps} steps. "
+        limit = self._max_steps + 2 * state["revisions"]  # each revision gets 2 extra steps
+        if state["llm_calls"] >= limit:
+            return self._stop(
+                state,
+                "max_steps",
+                f"I couldn't finish within {self._max_steps} steps. "
                 "Try a simpler or more specific question.",
-                "stop_reason": "max_steps",
-            }
+            )
         try:
             reply = self._model.chat(state["messages"], tools=state["schemas"])
         except AllModelsFailedError as exc:
             logger.error("LLM unavailable: %s", exc)
-            return {"answer": LLM_DOWN_MESSAGE, "stop_reason": "llm_error"}
+            return self._stop(state, "llm_error", LLM_DOWN_MESSAGE)
 
         update: dict[str, Any] = {
             "llm_calls": state["llm_calls"] + 1,
@@ -114,19 +146,24 @@ class GraphAgent:
                     {"role": "user", "content": NUDGE_MESSAGE},
                 ]
                 return update | {"nudged": True}
-            return update | {
-                "answer": "I wasn't able to produce an answer. Please try rephrasing.",
-                "stop_reason": "empty_answer",
-            }
+            return update | self._stop(
+                state,
+                "empty_answer",
+                "I wasn't able to produce an answer. Please try rephrasing.",
+            )
 
         total = update["input_tokens"] + update["output_tokens"]
         if total > self._max_total_tokens:  # guardrail: token budget, before running tools
-            return update | {
-                "pending": [],
-                "answer": f"I stopped because this question used over {self._max_total_tokens} "
-                "tokens. Please ask a narrower question.",
-                "stop_reason": "token_budget",
-            }
+            return (
+                update
+                | {"pending": []}
+                | self._stop(
+                    state,
+                    "token_budget",
+                    f"I stopped because this question used over {self._max_total_tokens} "
+                    "tokens. Please ask a narrower question.",
+                )
+            )
         return update
 
     def _tools_node(self, state: GraphState) -> dict[str, Any]:
@@ -155,16 +192,48 @@ class GraphAgent:
             "pending": [],
         }
         if errors >= self._max_consecutive_errors:
-            update |= {
-                "answer": "I kept running into errors and couldn't answer reliably. "
+            update |= self._stop(
+                state,
+                "too_many_errors",
+                "I kept running into errors and couldn't answer reliably. "
                 "Please rephrase or simplify the question.",
-                "stop_reason": "too_many_errors",
-            }
+            )
         return update
 
+    def _critic_node(self, state: GraphState) -> dict[str, Any]:
+        """CHECK: approve the answer, or send it back with specific feedback."""
+        review = review_answer(
+            state["question"], state["answer"], state["steps"], self._system_prompt
+        )
+        if review.approved:
+            return {"critic_notes": [f"critic: approved after {state['revisions']} revision(s)"]}
+        notes = [f"critic: {p}" for p in review.problems]
+        # A revision can be worse than the draft it replaced: always keep the best one so far
+        best, fewest = state["answer"], len(review.problems)
+        if state["draft"] and state["draft_problems"] < fewest:
+            best, fewest = state["draft"], state["draft_problems"]
+        if state["revisions"] >= self._max_revisions:
+            limit_note = "critic: revision limit reached; kept the answer with fewest problems"
+            return {"answer": best, "critic_notes": [*notes, limit_note]}
+        feedback = (
+            "Before you finish, fix these problems:\n"
+            + "\n".join(f"- {p}" for p in review.problems)
+            + "\nThen give the complete final answer again."
+        )
+        return {
+            "critic_notes": notes,
+            "messages": [{"role": "user", "content": feedback}],
+            "revisions": state["revisions"] + 1,
+            "draft": best,
+            "draft_problems": fewest,
+            "answer": "",
+            "stop_reason": None,
+        }
+
     # ---------------- routing ----------------
-    @staticmethod
-    def _after_agent(state: GraphState) -> str:
+    def _after_agent(self, state: GraphState) -> str:
+        if state["stop_reason"] == "final_answer" and self._critic and not state["skip_critic"]:
+            return "critic"
         if state["stop_reason"]:
             return END
         if state["pending"]:
@@ -174,6 +243,10 @@ class GraphAgent:
     @staticmethod
     def _after_tools(state: GraphState) -> str:
         return END if state["stop_reason"] else "agent"
+
+    @staticmethod
+    def _after_critic(state: GraphState) -> str:
+        return "agent" if state["stop_reason"] is None else END
 
     # ---------------- public API ----------------
     def mermaid(self) -> str:
@@ -198,6 +271,8 @@ class GraphAgent:
             ],
             "steps": [],
             "models_used": [],
+            "critic_notes": [],
+            "question": q,
             "schemas": self._tools.schemas(),
             "pending": [],
             "seen_calls": set(),
@@ -209,9 +284,14 @@ class GraphAgent:
             "nudged": False,
             "answer": "",
             "stop_reason": None,
+            "revisions": 0,
+            "draft": "",
+            "draft_problems": 0,
+            "skip_critic": False,
         }
-        # Each agent+tools round = 2 graph steps; our own max_steps stops us long before this.
-        final = self._graph.invoke(start, {"recursion_limit": 2 * self._max_steps + 5})
+        # Generous safety net: our own step limits always stop the graph first.
+        limit = 4 * (self._max_steps + 2 * self._max_revisions) + 10
+        final = self._graph.invoke(start, {"recursion_limit": limit})
         return AgentResult(
             question=q,
             answer=final["answer"],
@@ -222,4 +302,6 @@ class GraphAgent:
             output_tokens=final["output_tokens"],
             llm_latency_ms=final["llm_latency_ms"],
             models_used=final["models_used"],
+            revisions=final["revisions"],
+            critic_notes=final["critic_notes"],
         )
