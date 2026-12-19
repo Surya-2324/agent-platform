@@ -1,10 +1,12 @@
 """Unit tests for the agent loop using a scripted fake model and fake tools."""
 
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from agent_platform.agent.graph import GraphAgent
 from agent_platform.agent.loop import NUDGE_MESSAGE, Agent
 from agent_platform.llm.client import AllModelsFailedError, LLMResponse, ToolCall
 from agent_platform.tools.base import Tool, ToolRegistry, ToolResult
@@ -91,10 +93,23 @@ class FailingModel:
         raise AllModelsFailedError("all models down")
 
 
-def make_agent(model: FakeModel | FailingModel, max_steps: int = 5, **kwargs: Any) -> Agent:
+ENGINES: dict[str, Any] = {"loop": Agent, "graph": GraphAgent}
+_engine: Any = Agent
+
+
+@pytest.fixture(autouse=True, params=["loop", "graph"])
+def engine(request: pytest.FixtureRequest) -> Iterator[str]:
+    """Every test in this file runs twice: once per engine. Same tests = proven parity."""
+    global _engine
+    _engine = ENGINES[request.param]
+    yield request.param
+    _engine = Agent
+
+
+def make_agent(model: FakeModel | FailingModel, max_steps: int = 5, **kwargs: Any) -> Any:
     tools = ToolRegistry()
     tools.register(CountRows())
-    return Agent(model, tools, max_steps=max_steps, system_prompt="test prompt", **kwargs)
+    return _engine(model, tools, max_steps=max_steps, system_prompt="test prompt", **kwargs)
 
 
 # ---------------- core loop ----------------
@@ -219,7 +234,7 @@ def test_long_tool_output_is_truncated() -> None:
     tools = ToolRegistry()
     tools.register(BigOutput())
     model = FakeModel([reply(calls=[call("big_output", "{}")]), reply("done")])
-    result = Agent(model, tools, system_prompt="test").run("give me everything")
+    result = _engine(model, tools, system_prompt="test").run("give me everything")
 
     assert len(result.steps[0].result) < 10_000
     assert "output truncated" in result.steps[0].result

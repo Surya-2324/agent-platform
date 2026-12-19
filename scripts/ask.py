@@ -9,7 +9,7 @@ import argparse
 import logging
 import time
 
-from agent_platform.agent.loop import Agent, AgentResult, build_agent, mcp_agent
+from agent_platform.agent.loop import AgentLike, AgentResult, build_agent, mcp_agent
 
 
 def show(result: AgentResult, wall_s: float, via: str) -> None:
@@ -26,7 +26,7 @@ def show(result: AgentResult, wall_s: float, via: str) -> None:
     )
 
 
-def ask(agent: Agent, question: str, via: str) -> None:
+def ask(agent: AgentLike, question: str, via: str) -> None:
     t0 = time.perf_counter()
     result = agent.run(question)
     show(result, time.perf_counter() - t0, via)
@@ -37,14 +37,15 @@ def main() -> None:
     parser.add_argument("question")
     parser.add_argument("--max-steps", type=int, default=8)
     parser.add_argument("--mcp", action="store_true", help="Use tools through the MCP server")
+    parser.add_argument("--engine", choices=["loop", "graph"], default="loop")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
     if args.mcp:
-        with mcp_agent(max_steps=args.max_steps) as agent:
+        with mcp_agent(max_steps=args.max_steps, engine=args.engine) as agent:
             ask(agent, args.question, "MCP (stdio)")
     else:
-        ask(build_agent(max_steps=args.max_steps), args.question, "direct")
+        ask(build_agent(max_steps=args.max_steps, engine=args.engine), args.question, "direct")
 
 
 if __name__ == "__main__":

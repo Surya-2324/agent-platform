@@ -63,6 +63,12 @@ class ChatModel(Protocol):
     ) -> LLMResponse: ...
 
 
+class AgentLike(Protocol):
+    """Anything that answers a question: the loop Agent or the GraphAgent."""
+
+    def run(self, question: str) -> AgentResult: ...
+
+
 @dataclass(frozen=True)
 class Step:
     """One tool call the agent made, and what came back."""
@@ -220,20 +226,34 @@ class Agent:
         return result
 
 
-def build_agent(max_steps: int = 8, *, python: bool = True) -> Agent:
+Engine = Literal["loop", "graph"]
+
+
+def _engine_class(engine: Engine) -> Any:
+    if engine == "graph":
+        from agent_platform.agent.graph import GraphAgent  # local import: graph.py imports loop.py
+
+        return GraphAgent
+    return Agent
+
+
+def build_agent(max_steps: int = 8, *, python: bool = True, engine: Engine = "loop") -> AgentLike:
     """The real agent: Groq models + read-only SQL tools (+ run_python in the sandbox)."""
     db = Database(get_settings().agent_database_url)
     registry = build_sql_registry(db)
     if python:
         registry.register(RunPython(db, Sandbox()))
-    return Agent(build_client(), registry, max_steps=max_steps)
+    agent: AgentLike = _engine_class(engine)(build_client(), registry, max_steps=max_steps)
+    return agent
 
 
 @contextmanager
-def mcp_agent(max_steps: int = 8) -> Iterator[Agent]:
+def mcp_agent(max_steps: int = 8, *, engine: Engine = "loop") -> Iterator[AgentLike]:
     """The agent using tools THROUGH MCP: SQL, company files and the Python sandbox."""
     with ExitStack() as stack:
         sql = stack.enter_context(MCPToolbox(sql_server_params()))
         files = stack.enter_context(MCPToolbox(files_server_params()))
         python = stack.enter_context(MCPToolbox(python_server_params()))
-        yield Agent(build_client(), CombinedToolbox([sql, files, python]), max_steps=max_steps)
+        toolbox = CombinedToolbox([sql, files, python])
+        agent: AgentLike = _engine_class(engine)(build_client(), toolbox, max_steps=max_steps)
+        yield agent

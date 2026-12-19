@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agent_platform.agent.loop import Agent, build_agent, mcp_agent
+from agent_platform.agent.loop import AgentLike, build_agent, mcp_agent
 from agent_platform.config import get_settings
 from agent_platform.evaluation.grading import grade
 from agent_platform.sandbox.runner import Sandbox, SandboxError
@@ -79,7 +79,7 @@ def crash_row(task: dict[str, Any], exc: Exception, seconds: float) -> dict[str,
     }
 
 
-def run_tasks(agent: Agent, tasks: list[dict[str, Any]], pause: float) -> list[dict[str, Any]]:
+def run_tasks(agent: AgentLike, tasks: list[dict[str, Any]], pause: float) -> list[dict[str, Any]]:
     """Run every task with one agent; a crash on one task never stops the run."""
     rows: list[dict[str, Any]] = []
     for i, task in enumerate(tasks):
@@ -133,16 +133,21 @@ def main() -> None:
     parser.add_argument("--no-charts", action="store_true", help="--all without chart tasks")
     parser.add_argument("--pause", type=float, default=30.0, help="Seconds between tasks")
     parser.add_argument("--mcp", action="store_true", help="Use tools through the MCP servers")
+    parser.add_argument("--engine", choices=["loop", "graph"], default="loop")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
-    route = "mcp" if args.mcp else "direct"
+    route = f"{'mcp' if args.mcp else 'direct'}-{args.engine}"
     tasks = select_tasks(load_tasks(), args.ids, args.all, charts=not args.no_charts)
     preflight(need_sandbox=any(t.get("requires_chart") for t in tasks))
 
     print(f"\nRunning {len(tasks)} task(s), tools via {route}...\n")
     with ExitStack() as stack:  # MCP servers stay up for the whole run, then close
-        agent = stack.enter_context(mcp_agent()) if args.mcp else build_agent()
+        agent = (
+            stack.enter_context(mcp_agent(engine=args.engine))
+            if args.mcp
+            else build_agent(engine=args.engine)
+        )
         rows = run_tasks(agent, tasks, args.pause)
 
     # ---------- summary ----------
