@@ -44,3 +44,8 @@ Caveats:
 - Run B (new prompt, MCP, 5 tools): 27/28. T25 = flaky assumption sentence (known unstable)
 - No wandering into company files; tokens +3.7% (5,708 vs 5,504); time 2.7s vs 2.6s; 0 fallbacks
 - Verdict: no regression from MCP. 1-task differences between single runs are noise.
+
+## Phase 4 Part 4 decision rule (set 2026-12-19, before the critic eval)
+Add an LLM critic ONLY if the full critic run shows wrong answers the rules cannot catch
+(e.g. a query that runs but answers a different question). Otherwise skip it: each LLM
+check costs >= 1 extra Groq request per answer and the quota is already tight.
