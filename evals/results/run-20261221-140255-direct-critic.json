@@ -1,0 +1,405 @@
+{
+  "run_at": "20261221-140255",
+  "summary": {
+    "route": "direct-critic",
+    "passed": 14,
+    "total": 15,
+    "by_category": {
+      "lookup": "5/5",
+      "aggregation": "6/6",
+      "join": "3/4"
+    }
+  },
+  "results": [
+    {
+      "id": "T01",
+      "category": "lookup",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 91",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 6099,
+      "seconds": 5.05,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "There are 91 customers in the database.\n\nSQL used:\n```sql\nSELECT COUNT(*) AS customer_count FROM customers;\n```"
+    },
+    {
+      "id": "T02",
+      "category": "lookup",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 11",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 6105,
+      "seconds": 3.77,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "11 customers are based in Germany.\n\nSQL used:\n```sql\nSELECT COUNT(*) AS german_customers FROM customers WHERE country = 'Germany';\n```"
+    },
+    {
+      "id": "T03",
+      "category": "lookup",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 10",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 7631,
+      "seconds": 7.79,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "10 products are discontinued.  \n\nSQL used:\n```sql\nSELECT COUNT(*) AS discontinued_count FROM products WHERE discontinued = 1;\n```"
+    },
+    {
+      "id": "T04",
+      "category": "lookup",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 'C\u00f4te de Blaye'",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 6169,
+      "seconds": 7.43,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "The product with the highest list price is **C\u00f4te de Blaye**, priced at\u202f263.5.\n\nSQL used:\n```sql\nSELECT product_name, unit_price\nFROM products\nORDER BY unit_price DESC\nLIMIT 1;\n```"
+    },
+    {
+      "id": "T05",
+      "category": "lookup",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 408",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 6768,
+      "seconds": 3.01,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "There were **408** orders placed in 1997.\n\nSQL used:\n```sql\nSELECT COUNT(*) AS order_count\nFROM orders\nWHERE order_date >= DATE '1997-01-01'\n  AND order_date < DATE '1998-01-01';\n```"
+    },
+    {
+      "id": "T06",
+      "category": "aggregation",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "found 617085.2",
+      "stop_reason": "final_answer",
+      "llm_calls": 5,
+      "tool_calls": 4,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 8697,
+      "seconds": 1.59,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "The total revenue in 1997 was **617,085.20**.\n\n```sql\nSELECT ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS total_revenue_1997\nFROM order_details od\nJOIN orders o ON od.order_id = o.order_id\nWHERE o.order_date >= '1997-01-01' AND o.order_date < '1998-01-01';\n```"
+    },
+    {
+      "id": "T07",
+      "category": "aggregation",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 1265793.04",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 6220,
+      "seconds": 2.37,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "Our total revenue across all orders is **1,265,793.04**.\n\nSQL used:\n```sql\nSELECT ROUND(SUM(unit_price * quantity * (1 - discount))::numeric, 2) AS total_revenue\nFROM order_details;\n```"
+    },
+    {
+      "id": "T08",
+      "category": "aggregation",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 78.24",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 6204,
+      "seconds": 3.56,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "The average freight cost per order is **78.24**.\n\nSQL used:\n```sql\nSELECT ROUND(AVG(freight)::numeric, 2) AS avg_freight_per_order\nFROM orders;\n```"
+    },
+    {
+      "id": "T09",
+      "category": "aggregation",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 3119",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 7661,
+      "seconds": 0.93,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "The total units currently in stock across all products is **3119**.\n\nSQL used:\n```sql\nSELECT SUM(units_in_stock) AS total_units_in_stock FROM products;\n```"
+    },
+    {
+      "id": "T10",
+      "category": "aggregation",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "found 2.6",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 6375,
+      "seconds": 2.95,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "The average number of different products (order lines) per order is **2.60**.\n\nSQL used:\n```sql\nSELECT AVG(product_count)::numeric(10,2) AS avg_products_per_order\nFROM (\n    SELECT order_id, COUNT(DISTINCT product_id) AS product_count\n    FROM order_details\n    GROUP BY order_id\n) sub;\n```"
+    },
+    {
+      "id": "T11",
+      "category": "aggregation",
+      "difficulty": "easy",
+      "passed": true,
+      "reason": "found 81",
+      "stop_reason": "final_answer",
+      "llm_calls": 4,
+      "tool_calls": 3,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 6493,
+      "seconds": 1.27,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "There were **81** different customers who placed at least one order in 1998.\n\nSQL used:\n```sql\nSELECT COUNT(DISTINCT customer_id) AS distinct_customers_1998\nFROM orders\nWHERE order_date >= DATE '1998-01-01' AND order_date < DATE '1999-01-01';\n```"
+    },
+    {
+      "id": "T12",
+      "category": "join",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "found 'Margaret Peacock'",
+      "stop_reason": "final_answer",
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 10789,
+      "seconds": 2.58,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "The employee who generated the most revenue in 1997 was Margaret\u202fPeacock, with revenue of 128,809.79.\n\n```sql\nSELECT e.employee_id, e.first_name || ' ' || e.last_name AS employee_name,\n       ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue\nFROM orders o\nJOIN order_details od ON o.order_id = od.order_id\nJOIN employees e ON o.employee_id = e.employee_id\nWHERE o.order_date >= '1997-01-01' AND o.order_date < '1998-01-01'\nGROUP BY e.employee_id, employee_name\nORDER BY revenue DESC\nLIMIT 1;\n```"
+    },
+    {
+      "id": "T13",
+      "category": "join",
+      "difficulty": "medium",
+      "passed": false,
+      "reason": "expected 'Beverages' in the answer",
+      "stop_reason": "final_answer",
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 10296,
+      "seconds": 2.55,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "The Beverage category generated the most revenue overall, with total revenue of\u202f267,868.18.  \n\nSQL used:\n```sql\nSELECT c.category_name,\n       ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue\nFROM order_details od\nJOIN products p ON od.product_id = p.product_id\nJOIN categories c ON p.category_id = c.category_id\nGROUP BY c.category_name\nORDER BY revenue DESC\nLIMIT 1;\n```"
+    },
+    {
+      "id": "T14",
+      "category": "join",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "all items, correct order",
+      "stop_reason": "final_answer",
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 10477,
+      "seconds": 2.34,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "I interpreted \u201ctop\u201d as the customers with the highest total revenue (all\u2011time). The three customers with the highest revenue are QUICK\u2011Stop (110277.31), Ernst Handel (104874.98) and Save\u2011a\u2011lot Markets (104361.95).\n\nSQL used:\n```sql\nSELECT c.company_name,\n       ROUND(SUM(od.unit_price * od.quantity * (1 - od.discount))::numeric, 2) AS revenue\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nJOIN order_details od ON o.order_id = od.order_id\nGROUP BY c.company_name\nORDER BY revenue DESC\nLIMIT 3;\n```"
+    },
+    {
+      "id": "T15",
+      "category": "join",
+      "difficulty": "medium",
+      "passed": true,
+      "reason": "found 'United Package'",
+      "stop_reason": "final_answer",
+      "llm_calls": 5,
+      "tool_calls": 4,
+      "charts": 0,
+      "revisions": 0,
+      "critic_notes": [
+        "critic: approved after 0 revision(s)"
+      ],
+      "tools_used": [
+        "describe_table",
+        "list_tables",
+        "run_sql"
+      ],
+      "tokens": 8871,
+      "seconds": 2.1,
+      "models": [
+        "groq/openai/gpt-oss-120b"
+      ],
+      "answer": "United Package handled the most orders, with\u202f326\u202forders.  \n\n```sql\nSELECT s.company_name, COUNT(*) AS order_count\nFROM orders o\nJOIN shippers s ON o.ship_via = s.shipper_id\nGROUP BY s.company_name\nORDER BY order_count DESC\nLIMIT 1;\n```"
+    }
+  ]
+}
