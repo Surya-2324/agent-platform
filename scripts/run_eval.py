@@ -14,7 +14,7 @@ import logging
 import sys
 import time
 from collections import Counter, defaultdict
-from contextlib import ExitStack
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from typing import Any
 from agent_platform.agent.loop import AgentLike, build_agent, mcp_agent
 from agent_platform.config import get_settings
 from agent_platform.evaluation.grading import grade
+from agent_platform.observability.tracing import Tracer
 from agent_platform.sandbox.runner import Sandbox, SandboxError
 from agent_platform.tools.sql import Database
 
@@ -79,7 +80,9 @@ def crash_row(task: dict[str, Any], exc: Exception, seconds: float) -> dict[str,
     }
 
 
-def run_tasks(agent: AgentLike, tasks: list[dict[str, Any]], pause: float) -> list[dict[str, Any]]:
+def run_tasks(
+    agent: AgentLike, tasks: list[dict[str, Any]], pause: float, tracer: Tracer | None = None
+) -> list[dict[str, Any]]:
     """Run every task with one agent; a crash on one task never stops the run."""
     rows: list[dict[str, Any]] = []
     for i, task in enumerate(tasks):
@@ -88,7 +91,19 @@ def run_tasks(agent: AgentLike, tasks: list[dict[str, Any]], pause: float) -> li
 
         t0 = time.perf_counter()  # start the timer BEFORE the try block
         try:
-            result = agent.run(task["question"])
+            root: AbstractContextManager[dict[str, Any]] = (
+                tracer.span("agent.run", "agent", task=task["id"], question=task["question"])
+                if tracer
+                else nullcontext({})
+            )
+            with root as attrs:
+                result = agent.run(task["question"])
+                attrs.update(
+                    stop_reason=result.stop_reason,
+                    revisions=result.revisions,
+                    tokens=result.total_tokens,
+                    critic_notes=result.critic_notes,
+                )
         except Exception as exc:  # record the crash and keep going
             logging.exception("Task %s crashed", task["id"])
             rows.append(crash_row(task, exc, time.perf_counter() - t0))
@@ -136,6 +151,7 @@ def main() -> None:
     parser.add_argument("--pause", type=float, default=30.0, help="Seconds between tasks")
     parser.add_argument("--mcp", action="store_true", help="Use tools through the MCP servers")
     parser.add_argument("--engine", choices=["loop", "graph", "critic"], default="loop")
+    parser.add_argument("--no-trace", action="store_true", help="Do not write a trace file")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
@@ -143,14 +159,15 @@ def main() -> None:
     tasks = select_tasks(load_tasks(), args.ids, args.all, charts=not args.no_charts)
     preflight(need_sandbox=any(t.get("requires_chart") for t in tasks))
 
+    tracer = None if args.no_trace else Tracer()
     print(f"\nRunning {len(tasks)} task(s), tools via {route}...\n")
     with ExitStack() as stack:  # MCP servers stay up for the whole run, then close
         agent = (
-            stack.enter_context(mcp_agent(engine=args.engine))
+            stack.enter_context(mcp_agent(engine=args.engine, tracer=tracer))
             if args.mcp
-            else build_agent(engine=args.engine)
+            else build_agent(engine=args.engine, tracer=tracer)
         )
-        rows = run_tasks(agent, tasks, args.pause)
+        rows = run_tasks(agent, tasks, args.pause, tracer)
 
     # ---------- summary ----------
     passed = sum(r["passed"] for r in rows)
@@ -177,6 +194,7 @@ def main() -> None:
         "passed": passed,
         "total": len(rows),
         "by_category": {c: f"{sum(v)}/{len(v)}" for c, v in by_cat.items()},
+        "trace": tracer.path.name if tracer else None,  # file in logs/traces/
     }
     out.write_text(
         json.dumps({"run_at": stamp, "summary": summary, "results": rows}, indent=2),
@@ -184,6 +202,8 @@ def main() -> None:
         newline="\n",
     )
     print(f"\nSaved full results to {out}")
+    if tracer:
+        print(f"Trace written to {tracer.path}")
 
 
 if __name__ == "__main__":

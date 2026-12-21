@@ -16,6 +16,7 @@ from typing import Any, Literal, Protocol
 from agent_platform.agent.prompts import build_system_prompt
 from agent_platform.config import get_settings
 from agent_platform.llm.client import AllModelsFailedError, LLMResponse, build_client
+from agent_platform.observability.tracing import TracedModel, TracedToolbox, Tracer
 from agent_platform.sandbox.runner import Sandbox
 from agent_platform.tools.base import Toolbox, ToolResult
 from agent_platform.tools.combined import CombinedToolbox
@@ -241,23 +242,38 @@ def _engine_class(engine: Engine) -> Any:
     return Agent
 
 
-def build_agent(max_steps: int = 8, *, python: bool = True, engine: Engine = "loop") -> AgentLike:
+def build_agent(
+    max_steps: int = 8,
+    *,
+    python: bool = True,
+    engine: Engine = "loop",
+    tracer: Tracer | None = None,
+) -> AgentLike:
     """The real agent: Groq models + read-only SQL tools (+ run_python in the sandbox)."""
     db = Database(get_settings().agent_database_url)
     registry = build_sql_registry(db)
     if python:
         registry.register(RunPython(db, Sandbox()))
-    agent: AgentLike = _engine_class(engine)(build_client(), registry, max_steps=max_steps)
+    model: Any = build_client()
+    toolbox: Toolbox = registry
+    if tracer:
+        model, toolbox = TracedModel(model, tracer), TracedToolbox(toolbox, tracer)
+    agent: AgentLike = _engine_class(engine)(model, toolbox, max_steps=max_steps)
     return agent
 
 
 @contextmanager
-def mcp_agent(max_steps: int = 8, *, engine: Engine = "loop") -> Iterator[AgentLike]:
+def mcp_agent(
+    max_steps: int = 8, *, engine: Engine = "loop", tracer: Tracer | None = None
+) -> Iterator[AgentLike]:
     """The agent using tools THROUGH MCP: SQL, company files and the Python sandbox."""
     with ExitStack() as stack:
         sql = stack.enter_context(MCPToolbox(sql_server_params()))
         files = stack.enter_context(MCPToolbox(files_server_params()))
         python = stack.enter_context(MCPToolbox(python_server_params()))
-        toolbox = CombinedToolbox([sql, files, python])
-        agent: AgentLike = _engine_class(engine)(build_client(), toolbox, max_steps=max_steps)
+        model: Any = build_client()
+        toolbox: Toolbox = CombinedToolbox([sql, files, python])
+        if tracer:
+            model, toolbox = TracedModel(model, tracer), TracedToolbox(toolbox, tracer)
+        agent: AgentLike = _engine_class(engine)(model, toolbox, max_steps=max_steps)
         yield agent
