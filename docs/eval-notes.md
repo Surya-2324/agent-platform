@@ -49,3 +49,30 @@ Caveats:
 Add an LLM critic ONLY if the full critic run shows wrong answers the rules cannot catch
 (e.g. a query that runs but answers a different question). Otherwise skip it: each LLM
 check costs >= 1 extra Groq request per answer and the quota is already tight.
+
+## 2026-12-24: Phase 4 result (rule-based critic, full run)
+Day 1 (T01-T15, 2026-12-21) + day 2 (T16-T30, 2026-12-24), `--engine critic --pause 60`,
+compared with A3 (`run-20261216-161003-direct.json`, loop engine, no critic).
+
+- **Score: 29/30 vs A3 26/30.** 0 llm_error · 29/30 tasks on 120b only (A3: 19/30).
+- **Only +1 is the critic's doing.** Flips:
+
+| Task | Flip | Cause | Critic? |
+|---|---|---|---|
+| T25 | FAIL -> PASS | sent back once; revision added "I interpreted 'biggest' as..." | **yes** |
+| T19 | FAIL -> PASS | saved a chart first time; critic approved, no revision | no (run-to-run) |
+| T27 | FAIL -> PASS | A3 refusal not matched by the grader | no |
+| T28 | FAIL -> PASS | A3 got no answer (llm_error) | no |
+| T13 | PASS -> FAIL | "Beverage" vs "Beverages": wording slip, not a wrong answer | no |
+
+- **Revisions: 1 in 30 (T25). False alarms: 0.**
+- **Cost:** avg 7,411 tokens vs 6,691 (+11%), 4.27 vs 4.03 LLM calls per task. The T25 revision
+  itself was 1 extra call (~1,950 tokens, 0.24 s); most of the gap is model mix and answer style.
+- **Tracing:** a slow `llm.chat` span includes retry/fallback waits (T19: 4.95 s on the 20b
+  fallback). "other" time stays near 0.
+
+**Decision (rule set 2026-12-19): skip Part 4, the LLM critic.** The only remaining failure
+(T13) is wording, not a wrong answer the rules missed. Rules fixed their target (T25) with no
+false alarms; an LLM critic would add >= 30 Groq requests per full run for nothing to catch.
+Caveat: the grader checks expected values only, so a wrong answer that happens to contain
+them would pass both grader and rules. Nothing suggests one here, but this eval can't rule it out.
