@@ -55,6 +55,10 @@ Day 1 (T01-T15, 2026-12-21) + day 2 (T16-T30, 2026-12-24), `--engine critic --pa
 compared with A3 (`run-20261216-161003-direct.json`, loop engine, no critic).
 
 - **Score: 29/30 vs A3 26/30.** 0 llm_error · 29/30 tasks on 120b only (A3: 19/30).
+- **Model mix is a confound.** Tasks that used the 20b fallback (exact model-name match):
+  A3 10/30, B3 9/30, critic run 1/30. So part of the 26 -> 29 gap may be the stronger model,
+  which favours the critic run. (Earlier notes claimed the opposite: they counted with
+  `endswith("20b")`, which also matches "gpt-oss-120b". Compare model names exactly.)
 - **Only +1 is the critic's doing.** Flips:
 
 | Task | Flip | Cause | Critic? |
