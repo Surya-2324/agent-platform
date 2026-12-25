@@ -19,5 +19,19 @@ services:
       timeout: 3s
       retries: 10
 
+  phoenix:
+    image: arizephoenix/phoenix:23.3.0   # pinned: the version first pulled (2026-12-24)
+    container_name: agent-phoenix
+    ports:
+      - "127.0.0.1:6006:6006"      # UI + OTLP/HTTP collector; localhost ONLY
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data
+      # Inside the container Phoenix listens on all addresses, so by default it demands a
+      # login. The port above is bound to 127.0.0.1, so only this machine can reach it.
+      PHOENIX_ENABLE_AUTH: "false"
+    volumes:
+      - phoenixdata:/mnt/data       # traces survive restarts
+
 volumes:
   pgdata:
+  phoenixdata:
