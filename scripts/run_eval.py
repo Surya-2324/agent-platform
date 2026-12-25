@@ -22,7 +22,12 @@ from typing import Any
 from agent_platform.agent.loop import AgentLike, build_agent, mcp_agent
 from agent_platform.config import get_settings
 from agent_platform.evaluation.grading import grade
-from agent_platform.observability.tracing import Tracer
+from agent_platform.observability.tracing import (
+    CompositeTracer,
+    SpanTracer,
+    Tracer,
+    otel_tracer,
+)
 from agent_platform.sandbox.runner import Sandbox, SandboxError
 from agent_platform.tools.sql import Database
 
@@ -81,7 +86,7 @@ def crash_row(task: dict[str, Any], exc: Exception, seconds: float) -> dict[str,
 
 
 def run_tasks(
-    agent: AgentLike, tasks: list[dict[str, Any]], pause: float, tracer: Tracer | None = None
+    agent: AgentLike, tasks: list[dict[str, Any]], pause: float, tracer: SpanTracer | None = None
 ) -> list[dict[str, Any]]:
     """Run every task with one agent; a crash on one task never stops the run."""
     rows: list[dict[str, Any]] = []
@@ -103,6 +108,7 @@ def run_tasks(
                     revisions=result.revisions,
                     tokens=result.total_tokens,
                     critic_notes=result.critic_notes,
+                    answer=result.answer,
                 )
         except Exception as exc:  # record the crash and keep going
             logging.exception("Task %s crashed", task["id"])
@@ -152,6 +158,7 @@ def main() -> None:
     parser.add_argument("--mcp", action="store_true", help="Use tools through the MCP servers")
     parser.add_argument("--engine", choices=["loop", "graph", "critic"], default="loop")
     parser.add_argument("--no-trace", action="store_true", help="Do not write a trace file")
+    parser.add_argument("--otel", action="store_true", help="Also send traces to Phoenix (OTLP)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
@@ -159,15 +166,23 @@ def main() -> None:
     tasks = select_tasks(load_tasks(), args.ids, args.all, charts=not args.no_charts)
     preflight(need_sandbox=any(t.get("requires_chart") for t in tasks))
 
-    tracer = None if args.no_trace else Tracer()
+    jsonl = None if args.no_trace else Tracer()
+    otel = otel_tracer() if args.otel else None
+    backends: list[SpanTracer] = [t for t in (jsonl, otel) if t is not None]
+    tracer: SpanTracer | None = CompositeTracer(backends) if backends else None
+
     print(f"\nRunning {len(tasks)} task(s), tools via {route}...\n")
-    with ExitStack() as stack:  # MCP servers stay up for the whole run, then close
-        agent = (
-            stack.enter_context(mcp_agent(engine=args.engine, tracer=tracer))
-            if args.mcp
-            else build_agent(engine=args.engine, tracer=tracer)
-        )
-        rows = run_tasks(agent, tasks, args.pause, tracer)
+    try:
+        with ExitStack() as stack:  # MCP servers stay up for the whole run, then close
+            agent = (
+                stack.enter_context(mcp_agent(engine=args.engine, tracer=tracer))
+                if args.mcp
+                else build_agent(engine=args.engine, tracer=tracer)
+            )
+            rows = run_tasks(agent, tasks, args.pause, tracer)
+    finally:
+        if otel:
+            otel.close()  # flush queued spans, even after a crash
 
     # ---------- summary ----------
     passed = sum(r["passed"] for r in rows)
@@ -194,7 +209,7 @@ def main() -> None:
         "passed": passed,
         "total": len(rows),
         "by_category": {c: f"{sum(v)}/{len(v)}" for c, v in by_cat.items()},
-        "trace": tracer.path.name if tracer else None,  # file in logs/traces/
+        "trace": jsonl.path.name if jsonl else None,  # file in logs/traces/
     }
     out.write_text(
         json.dumps({"run_at": stamp, "summary": summary, "results": rows}, indent=2),
@@ -202,8 +217,10 @@ def main() -> None:
         newline="\n",
     )
     print(f"\nSaved full results to {out}")
-    if tracer:
-        print(f"Trace written to {tracer.path}")
+    if jsonl:
+        print(f"Trace written to {jsonl.path}")
+    if otel:
+        print("Spans sent to Phoenix: http://127.0.0.1:6006 (project agent-platform)")
 
 
 if __name__ == "__main__":

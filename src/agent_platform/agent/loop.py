@@ -16,7 +16,7 @@ from typing import Any, Literal, Protocol
 from agent_platform.agent.prompts import build_system_prompt
 from agent_platform.config import get_settings
 from agent_platform.llm.client import AllModelsFailedError, LLMResponse, build_client
-from agent_platform.observability.tracing import TracedModel, TracedToolbox, Tracer
+from agent_platform.observability.tracing import SpanTracer, TracedModel, TracedToolbox
 from agent_platform.sandbox.runner import Sandbox
 from agent_platform.tools.base import Toolbox, ToolResult
 from agent_platform.tools.combined import CombinedToolbox
@@ -247,7 +247,7 @@ def build_agent(
     *,
     python: bool = True,
     engine: Engine = "loop",
-    tracer: Tracer | None = None,
+    tracer: SpanTracer | None = None,
 ) -> AgentLike:
     """The real agent: Groq models + read-only SQL tools (+ run_python in the sandbox)."""
     db = Database(get_settings().agent_database_url)
@@ -264,7 +264,7 @@ def build_agent(
 
 @contextmanager
 def mcp_agent(
-    max_steps: int = 8, *, engine: Engine = "loop", tracer: Tracer | None = None
+    max_steps: int = 8, *, engine: Engine = "loop", tracer: SpanTracer | None = None
 ) -> Iterator[AgentLike]:
     """The agent using tools THROUGH MCP: SQL, company files and the Python sandbox."""
     with ExitStack() as stack:
